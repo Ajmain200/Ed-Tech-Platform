@@ -1,6 +1,6 @@
 from fastapi import HTTPException, UploadFile, status
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, undefer
 
 from app.models.classroom import (
     AssignmentFolder,
@@ -34,7 +34,7 @@ from app.schemas.classroom import (
     ReviewResponse,
     TeacherReviewSummary,
 )
-from app.services.storage import delete_stored_file, save_upload_file
+from app.services.storage import read_upload_file
 
 
 def _get_classroom_or_404(db: Session, classroom_id: int) -> Classroom:
@@ -451,17 +451,15 @@ def upload_material_file(
             detail="Material folder not found.",
         )
 
-    original_name, rel_path, content_type, size_bytes = save_upload_file(
-        upload, "materials", str(classroom_id)
-    )
+    original_name, raw_bytes, content_type, size_bytes = read_upload_file(upload)
     file_record = MaterialFile(
         folder_id=folder.id,
         classroom_id=classroom_id,
         uploaded_by=teacher.id,
         original_filename=original_name,
-        stored_path=rel_path,
         content_type=content_type,
         size_bytes=size_bytes,
+        file_data=raw_bytes,
     )
     db.add(file_record)
     db.commit()
@@ -474,7 +472,9 @@ def get_material_file(
 ) -> MaterialFile:
     require_classroom_member(db, classroom_id, user)
     file_record = db.scalar(
-        select(MaterialFile).where(
+        select(MaterialFile)
+        .options(undefer(MaterialFile.file_data))
+        .where(
             MaterialFile.id == file_id,
             MaterialFile.classroom_id == classroom_id,
         )
@@ -728,9 +728,7 @@ def submit_assignment(
             detail="Assignment folder not found.",
         )
 
-    original_name, rel_path, content_type, size_bytes = save_upload_file(
-        upload, "assignments", str(assignment_id), str(student.id)
-    )
+    original_name, raw_bytes, content_type, size_bytes = read_upload_file(upload)
 
     existing = db.scalar(
         select(AssignmentSubmission).where(
@@ -738,14 +736,12 @@ def submit_assignment(
             AssignmentSubmission.student_id == student.id,
         )
     )
-    old_path = None
     if existing:
-        old_path = existing.stored_path
         existing.note = note.strip()
         existing.original_filename = original_name
-        existing.stored_path = rel_path
         existing.content_type = content_type
         existing.size_bytes = size_bytes
+        existing.file_data = raw_bytes
         existing.submitted_at = utc_now()
         submission = existing
     else:
@@ -754,16 +750,14 @@ def submit_assignment(
             student_id=student.id,
             note=note.strip(),
             original_filename=original_name,
-            stored_path=rel_path,
             content_type=content_type,
             size_bytes=size_bytes,
+            file_data=raw_bytes,
         )
         db.add(submission)
 
     db.commit()
     db.refresh(submission)
-    if old_path:
-        delete_stored_file(old_path)
 
     return AssignmentSubmissionResponse(
         id=submission.id,
@@ -785,6 +779,7 @@ def get_assignment_submission_file(
     _, is_teacher = require_classroom_member(db, classroom_id, user)
     submission = db.scalar(
         select(AssignmentSubmission)
+        .options(undefer(AssignmentSubmission.file_data))
         .join(AssignmentSubmission.assignment)
         .where(
             AssignmentSubmission.id == submission_id,

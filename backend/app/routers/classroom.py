@@ -1,5 +1,4 @@
-from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -25,7 +24,7 @@ from app.schemas.classroom import (
     TeacherReviewSummary,
 )
 from app.services import classroom as classroom_service
-from app.services.storage import resolve_stored_file
+from app.services.storage import content_disposition_header
 
 router = APIRouter(prefix="/api/classrooms", tags=["Classrooms"])
 
@@ -157,11 +156,10 @@ def download_material(
     file_record = classroom_service.get_material_file(
         db, classroom_id, file_id, current_user
     )
-    file_path = resolve_stored_file(file_record.stored_path)
-    return FileResponse(
-        path=file_path,
+    return Response(
+        content=file_record.file_data,
         media_type=file_record.content_type,
-        filename=file_record.original_filename,
+        headers=content_disposition_header(file_record.original_filename),
     )
 
 
@@ -257,9 +255,8 @@ def download_submission(
     submission = classroom_service.get_assignment_submission_file(
         db, classroom_id, submission_id, current_user
     )
-    file_path = resolve_stored_file(submission.stored_path)
-    return FileResponse(
-        path=file_path,
+    return Response(
+        content=submission.file_data,
         media_type=submission.content_type,
-        filename=submission.original_filename,
+        headers=content_disposition_header(submission.original_filename),
     )

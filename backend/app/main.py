@@ -2,6 +2,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
 
 from app.config import settings
 from app.database import Base, engine
@@ -13,7 +14,10 @@ from app.routers.classroom import router as classroom_router
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """Create database tables on startup during early development."""
+    """Ensure Postgres schemas (`materials`, `assignments`) and tables exist on startup."""
+    with engine.begin() as conn:
+        conn.execute(text("CREATE SCHEMA IF NOT EXISTS materials"))
+        conn.execute(text("CREATE SCHEMA IF NOT EXISTS assignments"))
     Base.metadata.create_all(bind=engine)
     yield
 

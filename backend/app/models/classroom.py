@@ -1,7 +1,16 @@
 import enum
 from datetime import datetime
 
-from sqlalchemy import DateTime, Enum, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import (
+    DateTime,
+    Enum,
+    ForeignKey,
+    Integer,
+    LargeBinary,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -114,11 +123,12 @@ class TeacherReview(Base):
 
 
 class MaterialFolder(Base):
-    """Named folder inside a classroom where the teacher organizes uploaded materials."""
+    """Named folder in the `materials` PostgreSQL schema."""
 
     __tablename__ = "material_folders"
     __table_args__ = (
         UniqueConstraint("classroom_id", "name", name="uq_material_folder_name"),
+        {"schema": "materials"},
     )
 
     id: Mapped[int] = mapped_column(primary_key=True, index=True)
@@ -137,13 +147,16 @@ class MaterialFolder(Base):
 
 
 class MaterialFile(Base):
-    """Uploaded study material file inside a classroom folder."""
+    """Uploaded study material stored directly as BYTEA in the `materials` schema."""
 
     __tablename__ = "material_files"
+    __table_args__ = {"schema": "materials"}
 
     id: Mapped[int] = mapped_column(primary_key=True, index=True)
     folder_id: Mapped[int] = mapped_column(
-        ForeignKey("material_folders.id", ondelete="CASCADE"), index=True, nullable=False
+        ForeignKey("materials.material_folders.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
     )
     classroom_id: Mapped[int] = mapped_column(
         ForeignKey("classrooms.id", ondelete="CASCADE"), index=True, nullable=False
@@ -152,9 +165,9 @@ class MaterialFile(Base):
         ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
     original_filename: Mapped[str] = mapped_column(String(255), nullable=False)
-    stored_path: Mapped[str] = mapped_column(String(500), nullable=False)
     content_type: Mapped[str] = mapped_column(String(150), nullable=False)
     size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    file_data: Mapped[bytes] = mapped_column(LargeBinary, nullable=False, deferred=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, nullable=False
     )
@@ -163,7 +176,7 @@ class MaterialFile(Base):
 
 
 class DiscussionPost(Base):
-    """Top-level Reddit-style discussion post started by the classroom teacher."""
+    """Top-level Reddit-style discussion post stored in PostgreSQL."""
 
     __tablename__ = "discussion_posts"
 
@@ -188,7 +201,7 @@ class DiscussionPost(Base):
 
 
 class DiscussionComment(Base):
-    """Threaded comment or nested reply on a classroom discussion post."""
+    """Threaded comment or nested reply stored in PostgreSQL."""
 
     __tablename__ = "discussion_comments"
 
@@ -212,9 +225,10 @@ class DiscussionComment(Base):
 
 
 class AssignmentFolder(Base):
-    """Assignment folder created by a teacher where accepted students submit files."""
+    """Assignment folder in the `assignments` PostgreSQL schema."""
 
     __tablename__ = "assignment_folders"
+    __table_args__ = {"schema": "assignments"}
 
     id: Mapped[int] = mapped_column(primary_key=True, index=True)
     classroom_id: Mapped[int] = mapped_column(
@@ -234,25 +248,28 @@ class AssignmentFolder(Base):
 
 
 class AssignmentSubmission(Base):
-    """Student submission file inside a teacher's assignment folder."""
+    """Student submission stored directly as BYTEA in the `assignments` schema."""
 
     __tablename__ = "assignment_submissions"
     __table_args__ = (
         UniqueConstraint("assignment_id", "student_id", name="uq_assignment_student"),
+        {"schema": "assignments"},
     )
 
     id: Mapped[int] = mapped_column(primary_key=True, index=True)
     assignment_id: Mapped[int] = mapped_column(
-        ForeignKey("assignment_folders.id", ondelete="CASCADE"), index=True, nullable=False
+        ForeignKey("assignments.assignment_folders.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
     )
     student_id: Mapped[int] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
     )
     note: Mapped[str] = mapped_column(Text, default="", nullable=False)
     original_filename: Mapped[str] = mapped_column(String(255), nullable=False)
-    stored_path: Mapped[str] = mapped_column(String(500), nullable=False)
     content_type: Mapped[str] = mapped_column(String(150), nullable=False)
     size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    file_data: Mapped[bytes] = mapped_column(LargeBinary, nullable=False, deferred=True)
     submitted_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, nullable=False
     )
